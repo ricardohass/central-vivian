@@ -120,6 +120,8 @@ html:has(.modal-overlay.open,.add-modal.open,.mobile-drawer.open){overflow:hidde
 .mes-vazio{display:none}
 .mes-ev{display:flex;flex-direction:column;gap:5px;min-width:0}
 .cal-event{font-size:12px;padding:5px 8px;border-radius:2px;line-height:1.4;display:flex;justify-content:space-between;align-items:flex-start;gap:4px}
+.cal-event.editavel{cursor:pointer}
+.cal-event.editavel:hover{filter:brightness(1.25)}
 .ev-rm{opacity:.35;cursor:pointer;font-size:13px;flex-shrink:0;line-height:1;margin-top:1px}
 .ev-rm:hover{opacity:1;color:#fff}
 .ev-tags{display:flex;flex-wrap:wrap;gap:2px;margin-top:3px}
@@ -749,7 +751,7 @@ html:has(.modal-overlay.open,.add-modal.open,.mobile-drawer.open){overflow:hidde
           <button class="icon-btn" id="edit-btn" onclick="toggleEdit()"><i class="ti ti-pencil" style="font-size:12px"></i><span id="edit-lbl">Editar</span></button>
         </div>
       </div>
-      <div class="edit-hint-bar" id="edit-hint-bar"><i class="ti ti-info-circle" style="vertical-align:-2px;margin-right:6px"></i>Clique em qualquer dia para adicionar. × para remover.</div>
+      <div class="edit-hint-bar" id="edit-hint-bar"><i class="ti ti-info-circle" style="vertical-align:-2px;margin-right:6px"></i>Clique em um dia para adicionar, em um evento para editar (mudar título, data ou produtos). × remove.</div>
       <div class="mes-sem"><div>Seg</div><div>Ter</div><div>Qua</div><div>Qui</div><div>Sex</div><div>Sáb</div><div>Dom</div></div>
       <div class="mes-grid" id="week-grid"></div>
       <div class="cal-legend" id="cal-legend"></div>
@@ -903,11 +905,12 @@ html:has(.modal-overlay.open,.add-modal.open,.mobile-drawer.open){overflow:hidde
 <div class="add-modal" id="add-modal" onclick="if(event.target===this)closeAdd()">
   <div class="add-box">
     <button class="mclose-sm" onclick="closeAdd()"><i class="ti ti-x"></i></button>
-    <h3>Adicionar evento</h3>
+    <h3 id="add-title">Adicionar evento</h3>
     <div class="add-date-lbl" id="add-date-lbl"></div>
     <div class="field"><label>Título</label><input type="text" id="ev-label" placeholder="ex: Aula módulo 5 — 19h30"></div>
+    <div class="field"><label>Data</label><input type="date" id="ev-date"></div>
     <div class="field"><label>Produtos / grupos</label><div class="checklist" id="checklist"></div></div>
-    <div class="add-actions"><button class="btn-cancel" onclick="closeAdd()">Cancelar</button><button class="btn-primary" onclick="confirmAdd()">Adicionar</button></div>
+    <div class="add-actions"><button class="btn-danger" id="ev-del" onclick="removeEv(event,editingEvId)" style="display:none">Excluir</button><button class="btn-cancel" onclick="closeAdd()">Cancelar</button><button class="btn-primary" id="ev-save" onclick="confirmAdd()">Adicionar</button></div>
   </div>
 </div>
 
@@ -1196,11 +1199,12 @@ function calEventoHtml(e){
   const pr=e.products||[];
   const opt=pr.length===1?PROD_OPTS.find(o=>o.key===pr[0]):null;
   const bg=opt?opt.bg:'rgba(201,168,76,0.07)',bc=opt?opt.color:'#7A6030',tc=opt?opt.color:'#E8D5A3';
-  const rm=editMode?`<span class="ev-rm" style="color:${tc}" onclick="removeEv(event,'${e.id}')">×</span>`:'';
+  const rm=editMode?`<span class="ev-rm" style="color:${tc}" title="Excluir" onclick="removeEv(event,'${e.id}')">×</span>`:'';
   const tags=pr.length>1?`<div class="ev-tags">${pr.map(pk=>{const o=PROD_OPTS.find(x=>x.key===pk);return o?`<span class="ev-tag" style="background:${o.bg};color:${o.color}">${o.label}</span>`:''}).join('')}</div>`:'';
   const CALL_LINKS=`<div class="ev-links"><a href="https://meet.google.com/oqg-tdre-xiy?authuser=1" target="_blank" onclick="event.stopPropagation()"><i class="ti ti-video"></i>Meet</a><a href="https://docs.google.com/document/d/13vmCojSZcjyvto8hKdiAn-ZzIuB1WqJbt-j3ZNAedqM/edit?usp=sharing" target="_blank" onclick="event.stopPropagation()"><i class="ti ti-file-text"></i>Pauta</a></div>`;
   const isCall=e.label.startsWith('Call interna');
-  return `<div class="cal-event" style="background:${bg};border-left:3px solid ${bc};color:${tc}"><div><div>${e.label}</div>${tags}${isCall?CALL_LINKS:''}</div>${rm}</div>`;
+  const ed=editMode?` editavel" title="Clique para editar" onclick="openEditEv(event,'${e.id}')`:'';
+  return `<div class="cal-event${ed}" style="background:${bg};border-left:3px solid ${bc};color:${tc}"><div><div>${escH(e.label)}</div>${tags}${isCall?CALL_LINKS:''}</div>${rm}</div>`;
 }
 function renderWeek(){
   const y=anchorMonth.getFullYear(),m=anchorMonth.getMonth();
@@ -1224,14 +1228,27 @@ function renderWeek(){
   if(!algum)grid.insertAdjacentHTML('beforeend','<div class="mes-vazio">Nenhum evento neste mês.</div>');
   document.getElementById('cal-legend').innerHTML=PROD_OPTS.map(o=>`<div class="leg-item"><div class="leg-dot" style="background:${o.color}"></div><span class="leg-name">${o.label}</span></div>`).join('');
 }
-function openAdd(ds,d){
-  addTarget=ds;
-  document.getElementById('add-date-lbl').textContent=`${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
-  document.getElementById('ev-label').value='';
-  document.getElementById('checklist').innerHTML=PROD_OPTS.map(o=>`<div class="check-item" data-key="${o.key}" onclick="toggleCheck(this)"><div class="check-box"></div><div class="check-dot" style="background:${o.color}"></div><span class="check-label">${o.label}</span></div>`).join('');
+// O mesmo pop-up serve para criar (clique no dia) e editar (clique no evento, com Editar ligado).
+let editingEvId=null;
+function abrirEvento(ev,ds){
+  editingEvId=ev?ev.id:null;addTarget=ds;
+  const[y,m,d]=ds.split('-');
+  document.getElementById('add-title').textContent=ev?'Editar evento':'Adicionar evento';
+  document.getElementById('add-date-lbl').textContent=ev?`Marcado para ${d}/${m}/${y}`:`${d}/${m}/${y}`;
+  document.getElementById('ev-label').value=ev?ev.label:'';
+  document.getElementById('ev-date').value=ds;
+  document.getElementById('ev-save').textContent=ev?'Salvar':'Adicionar';
+  document.getElementById('ev-del').style.display=ev?'':'none';
+  const sel=ev?ev.products||[]:[];
+  document.getElementById('checklist').innerHTML=PROD_OPTS.map(o=>`<div class="check-item${sel.includes(o.key)?' checked':''}" data-key="${o.key}" onclick="toggleCheck(this)"><div class="check-box">${sel.includes(o.key)?'✓':''}</div><div class="check-dot" style="background:${o.color}"></div><span class="check-label">${o.label}</span></div>`).join('');
   document.getElementById('add-modal').classList.add('open');
 }
-function closeAdd(){document.getElementById('add-modal').classList.remove('open');addTarget=null;}
+function openAdd(ds){abrirEvento(null,ds);}
+function openEditEv(e,id){
+  e.stopPropagation();
+  const ev=EVENTS.find(x=>x.id===id);if(ev)abrirEvento(ev,ev.date);
+}
+function closeAdd(){document.getElementById('add-modal').classList.remove('open');addTarget=null;editingEvId=null;}
 function toggleCheck(el){
   if(el.dataset.key==='all'){const w=!el.classList.contains('checked');document.querySelectorAll('#checklist .check-item').forEach(c=>c.classList.remove('checked'));if(w)el.classList.add('checked');}
   else{document.querySelectorAll('#checklist .check-item[data-key="all"]').forEach(c=>c.classList.remove('checked'));el.classList.toggle('checked');}
@@ -1241,16 +1258,30 @@ function toggleCheck(el){
 async function confirmAdd(){
   const label=document.getElementById('ev-label').value.trim();
   const products=[...document.querySelectorAll('#checklist .check-item.checked')].map(el=>el.dataset.key);
-  if(!label||!addTarget)return;
+  const date=document.getElementById('ev-date').value||addTarget;
+  if(!label||!date)return;
   if(!products.length){alert('Selecione ao menos um produto.');return;}
-  const{data,error}=await sb.from('events').insert({date:addTarget,label,products}).select().single();
-  if(!error)EVENTS.push(data);
-  closeAdd();renderWeek();
+  const btn=document.getElementById('ev-save');btn.disabled=true;
+  try{
+    if(editingEvId){
+      const{data,error}=await sb.from('events').update({date,label,products}).eq('id',editingEvId).select().single();
+      if(error)throw error;
+      EVENTS=EVENTS.map(ev=>ev.id===data.id?data:ev);
+    }else{
+      const{data,error}=await sb.from('events').insert({date,label,products}).select().single();
+      if(error)throw error;
+      EVENTS.push(data);
+    }
+    closeAdd();renderWeek();
+  }catch(err){console.error(err);alert('Não foi possível salvar o evento. Tente de novo.');}
+  finally{btn.disabled=false;}
 }
 async function removeEv(e,id){
   e.stopPropagation();
+  if(!id)return;
   await sb.from('events').delete().eq('id',id);
   EVENTS=EVENTS.filter(ev=>ev.id!==id);
+  if(document.getElementById('add-modal').classList.contains('open'))closeAdd();
   renderWeek();
 }
 
