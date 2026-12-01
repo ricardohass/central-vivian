@@ -378,6 +378,10 @@ html:has(.modal-overlay.open,.add-modal.open,.mobile-drawer.open){overflow:hidde
 .ob-tag.base{border-color:rgba(154,145,136,0.45);color:var(--text-muted)}
 .ob-tag.warn{border-color:rgba(224,179,95,0.5);color:#E0B35F;cursor:help;display:inline-flex;align-items:center;gap:4px}
 .ob-tag.warn i{font-size:11px}
+.ve-dup{border:0.5px solid rgba(224,179,95,0.5);background:rgba(224,179,95,0.07);border-radius:2px;padding:12px 14px;margin:4px 0 6px;font-size:13px;line-height:1.5;color:var(--text)}
+.ve-dup b{color:#E0B35F;font-weight:500}
+.ve-dup .va-muted{display:block}
+.ve-dup-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .va-tip{position:fixed;z-index:9999;width:max-content;max-width:min(380px,calc(100vw - 32px));background:#1C1A16;border:1px solid rgba(224,179,95,0.55);border-radius:6px;padding:14px 16px;font-family:'Jost',sans-serif;font-size:14px;line-height:1.55;color:var(--text);box-shadow:0 10px 30px rgba(0,0,0,0.55);pointer-events:none;display:none}
 .va-tip-h{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#E0B35F;margin-bottom:8px}
 .va-tip ul{margin:0;padding:0;list-style:none}
@@ -869,6 +873,7 @@ html:has(.modal-overlay.open,.add-modal.open,.mobile-drawer.open){overflow:hidde
     <div class="add-date-lbl" id="ve-sub"></div>
     <div id="ve-body"></div>
     <div class="add-actions">
+      <button class="btn-danger" id="ve-del" onclick="excluirVenda(veId)" style="display:none">Excluir venda</button>
       <button class="btn-cancel" onclick="closeVendaEdit()">Cancelar</button>
       <button class="btn-primary" id="ve-save" onclick="saveVendaEdit()">Salvar</button>
     </div>
@@ -1720,8 +1725,8 @@ async function loadVendasAlunos(force){
   vaLoading=true;
   ['vd-list','al-list'].forEach(id=>{if(!OB_DATA||!BASE_DATA)document.getElementById(id).innerHTML='<div class="ob-empty">Carregando...</div>';});
   try{
-    const[v,b]=await Promise.all([obRpc('onboarding_listar',{}),obRpc('base_antiga_listar',{}),carregarVendedores()]);
-    OB_DATA=v;BASE_DATA=b;CLIENTES=null;obLastLoad=new Date();
+    const[v,b,d]=await Promise.all([obRpc('onboarding_listar',{}),obRpc('base_antiga_listar',{}),obRpc('vendas_duplicadas_listar',{}).catch(()=>[]),carregarVendedores()]);
+    OB_DATA=v;BASE_DATA=b;DUP=d||[];CLIENTES=null;obLastLoad=new Date();
     await bnAtualizar();
     render();
   }catch(e){
@@ -2252,7 +2257,7 @@ function renderVendas(){
       <div class="ob-cell" data-l="Valor">${r.valor!=null?`<span class="va-val">${obBrl(r.valor)}</span>`:'<span class="va-muted">não informado</span>'}</div>
       <div class="ob-cell" data-l="Pagamento">${pag}</div>
       <div class="ob-cell" data-l="Closer">${v.vendedor?escH(v.vendedor):'<span class="va-muted">—</span>'}</div>
-      <div class="ob-cell" data-l="Tipo / fonte"><div class="va-tags">${v.tipo==='nova'?'<span class="ob-tag">Aluno novo</span>':''}${obTagsVenda(v)}</div></div>
+      <div class="ob-cell" data-l="Tipo / fonte"><div class="va-tags">${dupDe(v.id).length?'<span class="ob-tag warn" title="Mesma pessoa e mesmo produto em outra venda até 7 dias de distância. Abra em Editar para conferir."><i class="ti ti-copy"></i>Possível duplicada</span>':''}${v.tipo==='nova'?'<span class="ob-tag">Aluno novo</span>':''}${obTagsVenda(v)}</div></div>
       <div class="ob-cell"><button class="ob-mini" title="Editar venda" onclick="openVendaEdit('${v.id}')"><i class="ti ti-pencil"></i></button></div>
     </div>`;
   }).join('');
@@ -2424,7 +2429,13 @@ function openVendaEdit(id){
   const tel=String(v.aluno_telefone||'').replace(/\D/g,'');
   const money=n=>n!=null?obBrl(n):'';
   document.getElementById('ve-sub').textContent=v.aluno_nome+(v.produto_original?` · planilha: ${v.produto_original}${v.tempo_acesso_original?' / '+v.tempo_acesso_original:''}`:'');
-  document.getElementById('ve-body').innerHTML=`
+  document.getElementById('ve-del').style.display=currentNivel==='adm'?'':'none';
+  const dups=dupDe(id).map(o=>({o,v:OB_DATA.find(x=>x.id===o.outra)})).filter(x=>x.v);
+  const dupHtml=dups.map(({o,v:w})=>`<div class="ve-dup"><b>Possível duplicada</b> de outra venda do mesmo aluno com ${escH(o.produtos)}:
+      <span class="va-muted">${obBr(w.data_venda)} · ${w.vendedor?'closer '+escH(w.vendedor):'sem closer'} · ${w.valor_total!=null?obBrl(w.valor_total):'sem valor'}${w.import_ref?' · registrada pela rotina da Berry':''}</span>
+      ${currentNivel==='adm'?`<div class="ve-dup-btns"><button class="btn-sm" onclick="openVendaEdit('${w.id}')">Ver a outra</button><button class="btn-sm" onclick="naoDuplicada('${id}','${w.id}')">Não é duplicada</button></div>`:'<span class="va-muted">Avise um administrador para conferir.</span>'}
+    </div>`).join('');
+  document.getElementById('ve-body').innerHTML=dupHtml+`
     <div class="ve-sub" style="margin-top:6px">Venda</div>
     <div class="ve-grid">
       <div class="field"><label>Closer</label><select id="ve-vendedor">${veOpts([['','Não informado'],...vend.map(n=>[n,n])],v.vendedor||'')}</select></div>
@@ -2482,6 +2493,38 @@ function openVendaEdit(id){
   document.getElementById('ve-modal').classList.add('open');
 }
 function closeVendaEdit(){document.getElementById('ve-modal').classList.remove('open');veId=null;}
+
+// ── Duplicadas e exclusão ──
+// DUP: pares de possíveis duplicadas vindos do banco (mesma pessoa, mesmo produto, até 7 dias).
+let DUP=[];
+function dupDe(id){return DUP.filter(d=>d.a===id||d.b===id).map(d=>({outra:d.a===id?d.b:d.a,produtos:(d.produtos||'').split(', ').map(p=>(OB_PROD[p]||{label:p}).label).join(', ')}));}
+async function recarregarVendas(){
+  [OB_DATA,DUP]=await Promise.all([obRpc('onboarding_listar',{}),obRpc('vendas_duplicadas_listar',{}).catch(()=>[])]);
+  CLIENTES=null;
+  if(BASE_DATA)vaPreencherSelects();
+  if(vaTab('vendas'))renderVendas();
+  if(vaTab('alunos'))renderAlunos();
+  if(vaTab('onboarding'))renderOnboarding();
+}
+async function excluirVenda(id){
+  const v=OB_DATA.find(x=>x.id===id);if(!v)return;
+  if(!confirm(`Excluir a venda de ${v.aluno_nome} (${obBr(v.data_venda)}${v.valor_total!=null?', '+obBrl(v.valor_total):''})?\n\nEla sai da Central (vendas, alunos e onboarding). Fica uma cópia guardada no banco, caso precise recuperar.`))return;
+  const btn=document.getElementById('ve-del');btn.disabled=true;
+  try{
+    await obRpc('venda_excluir',{p_venda_id:id});
+    closeVendaEdit();
+    if(document.getElementById('ob-modal').classList.contains('open'))closeObVenda();
+    await recarregarVendas();
+  }catch(e){console.error(e);alert('Não foi possível excluir. '+(e.message||''));}
+  finally{btn.disabled=false;}
+}
+async function naoDuplicada(a,b){
+  try{
+    await obRpc('venda_nao_duplicada',{p_a:a,p_b:b});
+    await recarregarVendas();
+    openVendaEdit(a);
+  }catch(e){console.error(e);alert('Não foi possível marcar. '+(e.message||''));}
+}
 async function saveVendaEdit(){
   const v=OB_DATA.find(x=>x.id===veId);if(!v)return;
   const nome=$v('ve-nome').replace(/\s+/g,' ').trim(),email=$v('ve-email').toLowerCase().trim();

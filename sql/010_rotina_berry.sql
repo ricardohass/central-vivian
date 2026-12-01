@@ -10,7 +10,7 @@
 --                  e total igual a uma oferta cheia (renovação). Compra anterior há menos de 45 dias = dúvida (pode ser complemento)
 --   dúvida       = o resto: não sobe, vira aviso para conferir
 -- Venda nova sobe sem closer e sem bônus (exceto a Black de Renovação, que tem bônus padrão), com import_ref = berry:<ids>.
--- Dúvidas e reembolsos de vendas subidas pela rotina viram aviso uma vez só (rotina_berry_avisos).
+-- Dúvidas, reembolsos de vendas subidas pela rotina e possíveis duplicadas (sql/012) viram aviso uma vez só (rotina_berry_avisos).
 -- Acesso: chave própria da rotina (só o hash fica no banco), que não serve para mais nada.
 
 create table if not exists public.rotina_chaves (
@@ -62,6 +62,7 @@ declare
   v_duvidas jsonb := '[]';
   v_parcelas jsonb := '[]';
   v_reemb jsonb := '[]';
+  v_dup jsonb := '[]';
   v_ref text;
   v_hist boolean;
   v_recorrente boolean;
@@ -313,8 +314,23 @@ begin
     end if;
   end loop;
 
+  -- possíveis vendas duplicadas na Central (regra em sql/012), avisadas uma vez só
+  for g in select * from public.vendas_possiveis_duplicadas() loop
+    v_item := jsonb_build_object('aluno', g.aluno, 'produtos', g.produtos,
+      'venda_1', jsonb_build_object('data', g.data_a, 'closer', g.closer_a, 'valor', case when g.valor_a is null then null else rotina_brl(g.valor_a * 100) end),
+      'venda_2', jsonb_build_object('data', g.data_b, 'closer', g.closer_b, 'valor', case when g.valor_b is null then null else rotina_brl(g.valor_b * 100) end));
+    if p_aplicar then
+      insert into public.rotina_berry_avisos (chave, tipo, dados)
+      values ('duplicada:' || least(g.venda_a, g.venda_b) || ':' || greatest(g.venda_a, g.venda_b), 'duplicada', v_item)
+      on conflict (chave) do nothing;
+      if found then v_dup := v_dup || v_item; end if;
+    else
+      v_dup := v_dup || v_item;
+    end if;
+  end loop;
+
   v_res := jsonb_build_object('desde', p_desde, 'ate', p_ate, 'aplicado', p_aplicar, 'ja_registradas', v_ja,
-    'novas', v_novas, 'duvidas', v_duvidas, 'parcelas', v_parcelas, 'reembolsos', v_reemb);
+    'novas', v_novas, 'duvidas', v_duvidas, 'parcelas', v_parcelas, 'reembolsos', v_reemb, 'duplicadas', v_dup);
   insert into public.rotina_berry_execucoes (desde, ate, aplicar, resultado) values (p_desde, p_ate, p_aplicar, v_res);
   return v_res;
 end;
