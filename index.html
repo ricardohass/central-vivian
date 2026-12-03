@@ -798,6 +798,7 @@ html:has(.modal-overlay.open,.add-modal.open,.mobile-drawer.open){overflow:hidde
         <div class="ms" id="vd-produto"></div>
         <div class="ms" id="vd-closer"></div>
         <div class="ms" id="vd-bonus"></div>
+        <div class="ms" id="vd-origem"></div>
         <select class="va-sel" id="vd-tipo" onchange="renderVendas()"><option value="">Todos os tipos</option><option value="nova">Aluno novo</option><option value="renovacao">Renovação</option><option value="upgrade">Upgrade</option></select>
         <select class="va-sel" id="vd-status" onchange="renderVendas()"><option value="">Qualquer status</option><option value="ativa">Ativa</option><option value="reembolsada">Reembolsada</option><option value="cancelada">Cancelada</option></select>
         <select class="va-sel" id="vd-fonte" onchange="renderVendas()"><option value="">Só vendas confirmadas</option><option value="todas">Incluir base antiga</option><option value="base">Só base antiga</option></select>
@@ -1504,6 +1505,8 @@ const OB_TONE={sim:'ok',feito:'ok',enviado:'ok',agendado:'wait',sem_resposta:'wa
 const OB_FORM_POS='https://forms.gle/AB1SgWQboiVYpG2A9';
 const OB_FORMAS={pix:'PIX à vista',cartao:'Cartão de crédito',pix_recorrente:'PIX recorrente',boleto_recorrente:'Boleto recorrente',cartao_recorrente:'Cartão recorrente'};
 const OB_TIPOS={nova:'Aluno novo',renovacao:'Renovação',upgrade:'Upgrade'};
+// Origem do lead: mesma lista do formulário de nova venda (nova-venda.html). Fora da lista = "Outro".
+const ORIGENS_LEAD=['Social selling','Lançamento de novembro','Lançamento de dezembro','Indicação'];
 let OB_DATA=null,obFiltro='',obPeriodo=90,obLoading=false,obLastLoad=null;
 
 function escH(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -1697,7 +1700,7 @@ function openObVenda(id){
     ${sec('02 — Produtos e acesso',acessos)}
     ${sec('03 — Pagamento',f('Valor e forma',pag)+f('Plataforma',v.plataforma)+(rec?f('Parcelamento',rec,true):'')+(v.pagamento_detalhes?f('Condições combinadas',v.pagamento_detalhes,true):''))}
     <div class="ficha-section"><div class="ficha-section-title">04 — Bônus prometidos</div>${bonus}</div>
-    ${sec('05 — Contexto do vendedor',f('Observações',v.observacoes,true),true)}`;
+    ${sec('05 — Contexto do vendedor',f('Origem do lead',v.origem_lead)+f('Observações',v.observacoes,true),true)}`;
   document.getElementById('ob-modal').classList.add('open');
 }
 function closeObVenda(){document.getElementById('ob-modal').classList.remove('open');}
@@ -1815,11 +1818,13 @@ function vaPreencherSelects(){
   msMontar('vd-closer','Todos os closers','closers',cl,renderVendas);
   msMontar('al-closer','Todos os closers','closers',cl,renderAlunos);
   msMontar('vd-bonus','Qualquer bônus','bônus',vdBonusOpts(),renderVendas);
+  const origens=[...new Set([...ORIGENS_LEAD,...OB_DATA.map(v=>v.origem_lead).filter(Boolean)])];
+  msMontar('vd-origem','Qualquer origem','origens',[['__sem','Sem origem informada'],...origens.map(o=>[o,o])],renderVendas);
 }
 
 function limparFiltros(pre){
   document.querySelectorAll(`#tab-${pre==='vd'?'vendas':'alunos'} .va-sel, #${pre}-q`).forEach(el=>el.value='');
-  (pre==='vd'?['vd-produto','vd-closer','vd-bonus']:['al-produto','al-closer']).forEach(msLimpar);
+  (pre==='vd'?['vd-produto','vd-closer','vd-bonus','vd-origem']:['al-produto','al-closer']).forEach(msLimpar);
   vdIncompletas=false;
   pre==='vd'?renderVendas():renderAlunos();
 }
@@ -2183,7 +2188,7 @@ function vdIntervalo(){
 function vdLinhas(){
   const fonte=$v('vd-fonte');let rows=[];
   if(fonte!=='base')rows=OB_DATA.map(v=>({k:'v',v,id:v.id,data:v.data_venda,nome:v.aluno_nome,tel:v.aluno_telefone,email:v.aluno_email,
-    produtos:v.acessos.map(a=>a.produto),valor:v.valor_total==null?null:Number(v.valor_total),vendedor:v.vendedor||'',tipo:v.tipo,status:v.status,
+    produtos:v.acessos.map(a=>a.produto),valor:v.valor_total==null?null:Number(v.valor_total),vendedor:v.vendedor||'',tipo:v.tipo,status:v.status,origem:v.origem_lead||'',
     bonus:(v.bonus||[]).map(bnChave),
     busca:obNorm([v.aluno_nome,v.aluno_email,v.produto_original,...v.acessos.map(a=>a.produto_detalhe||(OB_PROD[a.produto]||{}).label),...(v.bonus||[])].join(' '))}));
   if(fonte){
@@ -2205,13 +2210,14 @@ function renderVendas(){
   vaMarcarFiltros('vd');
   const[de,ate]=vdIntervalo();
   const q=obNorm($v('vd-q')),qd=q.replace(/\D/g,'');
-  const prods=msVal('vd-produto'),closers=msVal('vd-closer'),bonus=msVal('vd-bonus'),tipo=$v('vd-tipo'),status=$v('vd-status');
+  const prods=msVal('vd-produto'),closers=msVal('vd-closer'),bonus=msVal('vd-bonus'),origens=msVal('vd-origem'),tipo=$v('vd-tipo'),status=$v('vd-status');
   // base antiga não tem bônus registrado: só entra quando o filtro de bônus está vazio
   let rows=vdLinhas().filter(r=>
     (!de||r.data>=de)&&(!ate||r.data<=ate)&&
     (!prods.length||r.produtos.some(p=>prods.includes(p)))&&
     (!closers.length||closers.some(c=>c==='__sem'?!r.vendedor:r.vendedor===c))&&
     (!bonus.length||(r.k==='v'&&bonus.some(b=>b==='__com'?r.bonus.length>0:b==='__sem'?!r.bonus.length:r.bonus.includes(b))))&&
+    (!origens.length||origens.some(o=>o==='__sem'?!r.origem:r.origem===o))&&
     (!tipo||r.tipo===tipo)&&(!status||r.status===status)&&
     (!q||r.busca.includes(q)||(qd.length>=4&&String(r.tel||'').includes(qd))));
   const conf=rows.filter(r=>r.k==='v');
@@ -2270,15 +2276,15 @@ function renderVendas(){
 function exportVendas(){
   if(!vdUltimas.length){alert('Nada para exportar com esses filtros.');return;}
   const cel=s=>{s=String(s??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
-  const lin=[['Data','Aluno','E-mail','Telefone','Produtos','Tempo de acesso','Bônus','Valor','Pagamento','Closer','Tipo','Status','Fonte']];
+  const lin=[['Data','Aluno','E-mail','Telefone','Produtos','Tempo de acesso','Bônus','Valor','Pagamento','Closer','Origem do lead','Tipo','Status','Fonte']];
   vdUltimas.forEach(r=>{
-    if(r.k==='b'){lin.push([obBr(r.data),r.nome,r.email,r.tel,r.x.nome,r.x.meses?r.x.meses+' meses (estimado)':'','','','','','','','Base antiga (não confirmada)']);return;}
+    if(r.k==='b'){lin.push([obBr(r.data),r.nome,r.email,r.tel,r.x.nome,r.x.meses?r.x.meses+' meses (estimado)':'','','','','','','','','Base antiga (não confirmada)']);return;}
     const v=r.v,bo=v.bonus_obs||{};
     lin.push([obBr(v.data_venda),v.aluno_nome,v.aluno_email,v.aluno_telefone,
       v.acessos.map(a=>a.produto_detalhe||(OB_PROD[a.produto]||OB_PROD.outro).label).join(' + '),
       v.acessos.map(a=>a.a_confirmar?'a confirmar':(OB_PROD[a.produto]||{}).evento?'evento '+obBr(a.inicio):a.duracao_meses+' meses até '+obBr(a.fim)).join(' + '),
       (v.bonus||[]).map(b=>b+(bo[b]?` (${bo[b]})`:'')).join(' + '),
-      v.valor_total!=null?String(v.valor_total).replace('.',','):'',OB_FORMAS[v.forma_pagamento]||'',v.vendedor||'',OB_TIPOS[v.tipo]||'',v.status,
+      v.valor_total!=null?String(v.valor_total).replace('.',','):'',OB_FORMAS[v.forma_pagamento]||'',v.vendedor||'',v.origem_lead||'',OB_TIPOS[v.tipo]||'',v.status,
       v.origem==='planilha_onboarding'?'Planilha de onboarding':'Formulário']);
   });
   const blob=new Blob(['﻿'+lin.map(l=>l.map(cel).join(';')).join('\n')],{type:'text/csv;charset=utf-8'});
@@ -2442,6 +2448,8 @@ function openVendaEdit(id){
       <div class="field"><label>Data da venda</label><input type="date" id="ve-data" value="${v.data_venda}"></div>
       <div class="field"><label>Tipo</label><select id="ve-tipo">${veOpts(Object.entries(OB_TIPOS),v.tipo)}</select></div>
       <div class="field"><label>Status</label><select id="ve-status">${veOpts([['ativa','Ativa'],['reembolsada','Reembolsada'],['cancelada','Cancelada']],v.status)}</select></div>
+      <div class="field"><label>Origem do lead</label><select id="ve-origem" onchange="document.getElementById('ve-origem-outro-f').style.display=this.value==='__outro'?'':'none'">${veOpts([['','Não informada'],...ORIGENS_LEAD.map(o=>[o,o]),['__outro','Outro']],v.origem_lead&&!ORIGENS_LEAD.includes(v.origem_lead)?'__outro':v.origem_lead||'')}</select></div>
+      <div class="field" id="ve-origem-outro-f" style="display:${v.origem_lead&&!ORIGENS_LEAD.includes(v.origem_lead)?'':'none'}"><label>Qual origem?</label><input type="text" id="ve-origem-outro" maxlength="80" value="${escH(v.origem_lead&&!ORIGENS_LEAD.includes(v.origem_lead)?v.origem_lead:'')}" placeholder="Ex: evento presencial, parceria"></div>
     </div>
     <div class="ve-sub">Aluno</div>
     <div class="ve-grid">
@@ -2554,6 +2562,7 @@ async function saveVendaEdit(){
   const ig=$v('ve-ig').trim().replace(/^.*instagram\.com\//i,'').replace(/[/?].*$/,'').replace(/^@/,'');
   const p={
     vendedor:$v('ve-vendedor'),data_venda:$v('ve-data'),tipo:$v('ve-tipo'),status:$v('ve-status'),
+    origem_lead:$v('ve-origem')==='__outro'?$v('ve-origem-outro').trim():$v('ve-origem'),
     aluno_nome:nome,aluno_email:email,aluno_telefone:tel?'55'+tel:'',aluno_documento:doc,
     aluno_instagram:ig?'@'+ig:'',aluno_especialidade:$v('ve-esp'),aluno_cidade:$v('ve-cidade'),
     valor_total:veMoneyVal('ve-valor'),forma_pagamento:forma,plataforma:$v('ve-plat'),

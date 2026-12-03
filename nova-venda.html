@@ -231,6 +231,16 @@ button{font-family:inherit}
         </div>
         <div class="err">Escolha o tipo de venda.</div>
       </div>
+      <div class="field" id="f-origem_lead">
+        <label>Origem do lead <span class="req">*</span></label>
+        <select id="origem_lead"></select>
+        <div class="err">Informe de onde veio esse aluno.</div>
+      </div>
+      <div class="field" id="f-origem_outro" style="display:none">
+        <label>Qual origem? <span class="req">*</span></label>
+        <input type="text" id="origem_outro" maxlength="80" autocomplete="off" placeholder="Ex: evento presencial, parceria">
+        <div class="err">Escreva a origem do lead.</div>
+      </div>
     </div>
   </section>
 
@@ -445,6 +455,8 @@ const VENDEDORES=['JP','Arthur','Carol','Luan','Alicia','Ricardo','Mac','Vivian'
 const DURACOES=[1,2,3,4,6,9,12,18,24,36];
 const FORMAS={pix:'PIX à vista',cartao:'Cartão de crédito',pix_recorrente:'PIX recorrente',boleto_recorrente:'Boleto recorrente',cartao_recorrente:'Cartão recorrente'};
 const TIPOS={nova:'Aluno novo',renovacao:'Renovação',upgrade:'Upgrade'};
+// Origem do lead: a lista é a mesma do Editar venda na Central (index.html, ORIGENS_LEAD). "Outro" abre um campo livre.
+const ORIGENS_LEAD=['Social selling','Lançamento de novembro','Lançamento de dezembro','Indicação'];
 const RECORRENTES=['pix_recorrente','boleto_recorrente','cartao_recorrente'];
 
 const $=id=>document.getElementById(id);
@@ -501,6 +513,14 @@ $('documento').addEventListener('input',e=>{
   else{v=d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{0,2}).*/,'$1.$2.$3/$4-$5');}
   e.target.value=v;
 });
+$('origem_lead').innerHTML='<option value="">Selecione</option>'+ORIGENS_LEAD.map(o=>`<option>${o}</option>`).join('')+'<option value="__outro">Outro</option>';
+$('origem_lead').addEventListener('change',e=>{
+  const outro=e.target.value==='__outro';
+  $('f-origem_outro').style.display=outro?'':'none';
+  $('f-origem_lead').classList.remove('invalid');
+  if(outro)$('origem_outro').focus();
+});
+$('origem_outro').addEventListener('input',()=>$('f-origem_outro').classList.remove('invalid'));
 $('sem_documento').addEventListener('change',e=>{
   $('documento').disabled=e.target.checked;
   if(e.target.checked){$('documento').value='';$('f-documento').classList.remove('invalid');}
@@ -802,6 +822,9 @@ function coletar(){
   if(!v('vendedor'))bad('f-vendedor');
   if(!v('data_venda'))bad('f-data_venda');
   if(!state.tipo)bad('f-tipo');
+  let origem=v('origem_lead');
+  if(!origem)bad('f-origem_lead');
+  else if(origem==='__outro'){origem=v('origem_outro').replace(/\s+/g,' ');if(!origem)bad('f-origem_outro');}
 
   const nome=v('nome').replace(/\s+/g,' ');
   if(nome.split(' ').length<2)bad('f-nome');
@@ -861,6 +884,7 @@ function coletar(){
     valor_total:total,forma_pagamento:state.forma,plataforma,...pg,
     pagamento_detalhes:v('pagamento_detalhes')||null,
     ...bnPayload(marcados_bonus),sem_bonus:semBonus,observacoes:v('observacoes')||null,
+    origem_lead:origem&&origem!=='__outro'?origem:null,
     acessos
   }};
 }
@@ -918,6 +942,7 @@ function mostrarSucesso(p){
     ['Pagamento',textoPagamento(p)],
     ['Bônus',p.bonus.length?p.bonus.map(b=>'• '+b+(p.bonus_obs[b]?` (${p.bonus_obs[b]})`:'')).join('\n'):'Nenhum'],
     ['Vendido por',`${p.vendedor} em ${br(p.data_venda)}`],
+    ['Origem do lead',p.origem_lead],
   ];
   if(p.observacoes)linhas.push(['Observações',p.observacoes]);
   $('summary').innerHTML=linhas.map(([k,v])=>`<div class="sum-row"><span>${k}</span><span>${esc(v)}</span></div>`).join('');
@@ -936,7 +961,7 @@ $('again').onclick=()=>{
   $('form').reset();
   Object.assign(state,{tipo:'',forma:'',tem_entrada:''});
   document.querySelectorAll('.seg button,.pay').forEach(x=>x.classList.remove('on'));
-  ['box-cartao','box-rec','f-entrada_valor','f-entrada_forma'].forEach(id=>$(id).style.display='none');
+  ['box-cartao','box-rec','f-entrada_valor','f-entrada_forma','f-origem_outro'].forEach(id=>$(id).style.display='none');
   $('bonus-picker').style.display='';iniciarBonus();
   $('documento').disabled=false;
   $('vendedor').value=vend;$('data_venda').value=hojeISO();dataVendaAnterior=hojeISO();

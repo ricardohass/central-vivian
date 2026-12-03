@@ -57,6 +57,7 @@ begin
         from public.venda_acessos a where a.venda_id = v.id
       ), '[]'::jsonb),
       'observacoes', v.observacoes,
+      'origem_lead', v.origem_lead,
       'origem', v.origem,
       'atualizada_em', coalesce(v.updated_at, v.created_at)
     ) order by v.data_venda desc, v.created_at desc), '[]'::jsonb)
