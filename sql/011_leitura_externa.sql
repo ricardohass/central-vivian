@@ -56,6 +56,13 @@ begin
         ) order by a.inicio, a.produto)
         from public.venda_acessos a where a.venda_id = v.id
       ), '[]'::jsonb),
+      'pagamentos', coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'id', pg.id, 'vencimento', pg.vencimento, 'valor', pg.valor, 'forma', pg.forma, 'status', pg.status,
+            'recebido_em', pg.recebido_em, 'obs', pg.obs
+          ) order by pg.vencimento, pg.created_at)
+          from public.venda_pagamentos pg where pg.venda_id = v.id
+        ), '[]'::jsonb),
       'observacoes', v.observacoes,
       'origem_lead', v.origem_lead,
       'origem', v.origem,

@@ -105,6 +105,20 @@ button{font-family:inherit}
 .block.invalid .pay{border-color:rgba(192,70,58,0.45)}
 .sub{margin-top:16px;padding-top:16px;border-top:0.5px dashed var(--border)}
 .conf{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 13px;border:0.5px solid var(--border);border-radius:2px;background:var(--dark3);font-size:13px;color:var(--text-muted)}
+.crono-row{display:grid;grid-template-columns:136px 104px minmax(124px,1fr) 156px 36px;gap:8px;align-items:center;margin-bottom:8px}
+.crono-row input,.crono-row select{width:100%;background:var(--dark3);border:0.5px solid var(--border);color:var(--text);font-family:'Jost',sans-serif;font-size:15px;padding:9px 10px;border-radius:2px;outline:none;appearance:none;-webkit-appearance:none}
+.crono-row input[type=date]{color-scheme:dark}
+.crono-row .seg{grid-template-columns:1fr 1fr}
+.crono-row .seg button{padding:9px 6px;font-size:12px}
+.crono-row .seg button.ok.on{background:rgba(61,168,130,0.14);color:#5FC49E}
+.crono-row .seg button.pend.on{background:rgba(224,179,95,0.12);color:#E0B35F}
+.crono-rm{background:none;border:0.5px solid var(--border);color:var(--text-muted);border-radius:2px;height:38px;cursor:pointer}
+.crono-rm:hover{color:var(--red);border-color:var(--red)}
+.crono-head{display:grid;grid-template-columns:136px 104px minmax(124px,1fr) 156px 36px;gap:8px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-muted);margin:12px 0 6px}
+.crono-acts{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 12px}
+.crono-add{background:none;border:0.5px dashed rgba(201,168,76,0.45);color:var(--gold-light);font-family:'Jost',sans-serif;font-size:12px;letter-spacing:1px;padding:8px 12px;border-radius:2px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.crono-add:hover{border-style:solid}
+@media(max-width:680px){.crono-head{display:none}.crono-row{grid-template-columns:1fr 1fr;padding:10px;border:0.5px solid var(--border);border-radius:2px}}
 .conf b{font-family:'Cormorant Garamond',serif;font-size:20px;font-weight:400;color:var(--gold-light)}
 .conf.warn{border-color:rgba(192,70,58,0.45)}
 .conf.warn b{color:#E08A7F}
@@ -392,6 +406,19 @@ button{font-family:inherit}
         <label>Condições combinadas</label>
         <textarea id="pagamento_detalhes" placeholder="Ex: primeira parcela só após o evento de outubro; desconto por ser aluna da mentoria"></textarea>
       </div>
+
+      <div class="full block" id="f-cronograma">
+        <span class="lbl">Cronograma de pagamentos <span class="req">*</span></span>
+        <div class="hint">Cada pagamento combinado: data, forma, valor e se já foi recebido. Ele se monta sozinho pelo pagamento acima; ajuste se o combinado for diferente (ex.: 6 mil no cartão hoje + 6 mil no boleto em janeiro).</div>
+        <div class="crono-head"><span>Data</span><span>Forma</span><span>Valor</span><span>Status</span><span></span></div>
+        <div id="crono"></div>
+        <div class="crono-acts">
+          <button type="button" class="crono-add" id="crono-add"><i class="ti ti-plus"></i>Adicionar pagamento</button>
+          <button type="button" class="crono-add" id="crono-refazer"><i class="ti ti-refresh"></i>Montar de novo pelo pagamento acima</button>
+        </div>
+        <div class="conf" id="crono-conf"><span>Soma do cronograma</span><b id="crono-soma">R$ 0,00</b></div>
+        <div class="err" id="crono-err">O cronograma precisa ter ao menos um pagamento, com data e valor, e a soma tem que bater com o valor total.</div>
+      </div>
     </div>
   </section>
 
@@ -607,7 +634,63 @@ function calcConf(){
     if(Math.abs(dif)<1){conf.classList.add('ok');$('conf-hint').textContent='Bate com o valor total.';}
     else{conf.classList.add('warn');$('conf-hint').textContent=`Diferença de ${brl(Math.abs(dif))} ${dif>0?'acima':'abaixo'} do valor total. Se foi combinado assim, explique nas condições.`;}
   }else $('conf-hint').textContent='Serve pra conferir com o valor total.';
+  cronoAuto();
 }
+
+// ── cronograma de pagamentos ──
+// Monta sozinho pelo jeito de pagar enquanto o closer não mexeu nele; depois de mexer, só o botão remonta.
+const CRONO_FORMAS=[['pix','PIX'],['cartao','Cartão'],['boleto','Boleto']];
+let crono=[],cronoManual=false;
+function addMesesISO(iso,n){const[y,m,d]=iso.split('-').map(Number);const dt=new Date(y,m-1+n,1);const ult=new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate();dt.setDate(Math.min(d,ult));return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;}
+function cronoMontar(){
+  const total=moneyVal($('valor_total')),dia=$('data_venda').value||hojeISO(),f=state.forma;
+  if(!f||!total){crono=[];return;}
+  if(RECORRENTES.includes(f)){
+    const fp=f==='pix_recorrente'?'pix':f==='boleto_recorrente'?'boleto':'cartao';
+    crono=[];
+    if(state.tem_entrada==='sim'&&moneyVal($('entrada_valor')))crono.push({vencimento:dia,forma:$('entrada_forma').value||fp,valor:moneyVal($('entrada_valor')),status:'recebido'});
+    const n=Number($('parcelas_qtd').value||0),pv=moneyVal($('parcela_valor')),pri=$('primeiro_vencimento').value||dia;
+    for(let i=0;i<Math.min(n,60);i++)crono.push({vencimento:addMesesISO(pri,i),forma:fp,valor:pv,status:'pendente'});
+  }else crono=[{vencimento:dia,forma:f==='cartao'?'cartao':'pix',valor:total,status:'recebido'}];
+}
+function cronoAuto(){if(!cronoManual){cronoMontar();cronoDesenhar();}else cronoSoma();}
+function cronoSoma(){
+  const soma=crono.reduce((s,p)=>s+(Number(p.valor)||0),0),total=moneyVal($('valor_total'));
+  $('crono-soma').textContent=brl(soma);
+  const c=$('crono-conf');c.classList.remove('warn','ok');
+  if(crono.length&&total)c.classList.add(Math.abs(soma-total)<0.01?'ok':'warn');
+}
+function cronoDesenhar(){
+  $('crono').innerHTML=crono.map((p,i)=>`<div class="crono-row" data-i="${i}">
+    <input type="date" data-f="vencimento" value="${p.vencimento||''}">
+    <select data-f="forma">${CRONO_FORMAS.map(([v,l])=>`<option value="${v}"${p.forma===v?' selected':''}>${l}</option>`).join('')}</select>
+    <input type="text" data-f="valor" inputmode="numeric" placeholder="R$ 0,00" value="${p.valor?brl(p.valor):''}">
+    <div class="seg two"><button type="button" class="ok${p.status==='recebido'?' on':''}" data-st="recebido">Recebido</button><button type="button" class="pend${p.status!=='recebido'?' on':''}" data-st="pendente">Pendente</button></div>
+    <button type="button" class="crono-rm" title="Tirar este pagamento"><i class="ti ti-x"></i></button>
+  </div>`).join('');
+  cronoSoma();
+}
+$('crono').addEventListener('input',e=>{
+  const row=e.target.closest('.crono-row');if(!row)return;
+  const p=crono[row.dataset.i],f=e.target.dataset.f;
+  if(f==='valor'){const d=digits(e.target.value).replace(/^0+/,'').slice(0,11);e.target.value=d?brl(Number(d)/100):'';p.valor=d?Number(d)/100:0;}
+  else p[f]=e.target.value;
+  cronoManual=true;$('f-cronograma').classList.remove('invalid');cronoSoma();
+});
+$('crono').addEventListener('change',e=>{const f=e.target.dataset.f;if(f==='forma'||f==='vencimento'){crono[e.target.closest('.crono-row').dataset.i][f]=e.target.value;cronoManual=true;}});
+$('crono').addEventListener('click',e=>{
+  const row=e.target.closest('.crono-row');if(!row)return;
+  const st=e.target.closest('[data-st]');
+  if(st){crono[row.dataset.i].status=st.dataset.st;cronoManual=true;cronoDesenhar();return;}
+  if(e.target.closest('.crono-rm')){crono.splice(Number(row.dataset.i),1);cronoManual=true;cronoDesenhar();}
+});
+$('crono-add').onclick=()=>{
+  const ult=crono[crono.length-1];
+  crono.push({vencimento:ult?addMesesISO(ult.vencimento,1):($('data_venda').value||hojeISO()),forma:ult?ult.forma:'pix',valor:0,status:'pendente'});
+  cronoManual=true;cronoDesenhar();
+};
+$('crono-refazer').onclick=()=>{cronoManual=false;cronoAuto();};
+['primeiro_vencimento','entrada_forma','data_venda'].forEach(id=>$(id).addEventListener('change',cronoAuto));
 
 // ── BÔNUS: lista fechada + cadastro na hora (mesmo bloco em nova-venda.html e index.html) ──
 // A lista vive em bonus_catalogo (sql/005). Bônus novo entra nela quando a venda é salva.
@@ -870,6 +953,15 @@ function coletar(){
     pg.primeiro_vencimento=v('primeiro_vencimento')||null;if(!pg.primeiro_vencimento)bad('f-primeiro_vencimento');
   }
 
+  const cronoOk=crono.length&&crono.every(p=>p.vencimento&&p.valor>0&&p.forma)&&Math.abs(crono.reduce((s,p)=>s+p.valor,0)-total)<0.01;
+  if(!cronoOk){
+    const soma=crono.reduce((s,p)=>s+(p.valor||0),0);
+    $('crono-err').textContent=!crono.length?'Monte o cronograma de pagamentos (ao menos um pagamento).'
+      :crono.some(p=>!p.vencimento||!(p.valor>0))?'Preencha a data e o valor de cada pagamento do cronograma.'
+      :`A soma do cronograma (${brl(soma)}) não bate com o valor total (${brl(total)}).`;
+    bad('f-cronograma');
+  }
+
   const semBonus=$('sem_bonus').checked;
   const marcados_bonus=semBonus?[]:bonusUI.get();
   $('bonus-err').textContent='Marque os bônus prometidos ou marque que não houve bônus.';
@@ -885,6 +977,7 @@ function coletar(){
     pagamento_detalhes:v('pagamento_detalhes')||null,
     ...bnPayload(marcados_bonus),sem_bonus:semBonus,observacoes:v('observacoes')||null,
     origem_lead:origem&&origem!=='__outro'?origem:null,
+    pagamentos:crono.map(p=>({vencimento:p.vencimento,forma:p.forma,valor:p.valor,status:p.status})),
     acessos
   }};
 }
@@ -940,6 +1033,7 @@ function mostrarSucesso(p){
     ['Tipo',TIPOS[p.tipo]],
     ['Produtos',textoAcessos(p)],
     ['Pagamento',textoPagamento(p)],
+    ['Cronograma',p.pagamentos.map(x=>`${br(x.vencimento)} · ${({pix:'PIX',cartao:'Cartão',boleto:'Boleto'})[x.forma]} · ${brl(x.valor)} · ${x.status==='recebido'?'recebido':'pendente'}`).join('\n')],
     ['Bônus',p.bonus.length?p.bonus.map(b=>'• '+b+(p.bonus_obs[b]?` (${p.bonus_obs[b]})`:'')).join('\n'):'Nenhum'],
     ['Vendido por',`${p.vendedor} em ${br(p.data_venda)}`],
     ['Origem do lead',p.origem_lead],
@@ -965,6 +1059,7 @@ $('again').onclick=()=>{
   $('bonus-picker').style.display='';iniciarBonus();
   $('documento').disabled=false;
   $('vendedor').value=vend;$('data_venda').value=hojeISO();dataVendaAnterior=hojeISO();
+  cronoManual=false;crono=[];
   renderProdutos();calcConf();
   $('done').style.display='none';$('form').style.display='block';window.scrollTo({top:0});
 };

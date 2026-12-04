@@ -378,6 +378,28 @@ html:has(.modal-overlay.open,.add-modal.open,.mobile-drawer.open){overflow:hidde
 .ob-tag.base{border-color:rgba(154,145,136,0.45);color:var(--text-muted)}
 .ob-tag.warn{border-color:rgba(224,179,95,0.5);color:#E0B35F;cursor:help;display:inline-flex;align-items:center;gap:4px}
 .ob-tag.warn i{font-size:11px}
+.pg-lista{display:flex;flex-direction:column;border:0.5px solid var(--border);border-radius:2px;overflow:hidden}
+.pg-item{display:grid;grid-template-columns:96px 70px 1fr auto;gap:10px;align-items:center;padding:9px 12px;border-bottom:0.5px solid var(--border);font-size:13px}
+.pg-item:last-child{border-bottom:none}
+.pg-item .va-muted{font-size:11px}
+.pg-st{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;padding:3px 8px;border-radius:1px;border:0.5px solid;white-space:nowrap}
+.pg-st.recebido{color:#5FC49E;border-color:rgba(61,168,130,0.45)}
+.pg-st.pendente{color:#E0B35F;border-color:rgba(224,179,95,0.45)}
+.pg-st.atrasado{color:#E08A7F;border-color:rgba(192,70,58,0.5)}
+.pg-tot{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--text-muted);margin-top:8px}
+.pg-tot.warn{color:#E0B35F}
+.crono-row{display:grid;grid-template-columns:128px 96px minmax(110px,1fr) 150px 32px;gap:6px;align-items:center;margin-bottom:6px}
+.crono-row input,.crono-row select{width:100%;background:var(--dark3);border:0.5px solid var(--border);color:var(--text);font-family:'Jost',sans-serif;font-size:14px;padding:7px 8px;border-radius:2px;outline:none}
+.crono-row input[type=date]{color-scheme:dark}
+.crono-st{display:grid;grid-template-columns:1fr 1fr;border:0.5px solid var(--border);border-radius:2px;overflow:hidden}
+.crono-st button{background:var(--dark3);border:none;color:var(--text-muted);font-family:'Jost',sans-serif;font-size:11px;padding:8px 4px;cursor:pointer}
+.crono-st button+button{border-left:0.5px solid var(--border)}
+.crono-st button.ok.on{background:rgba(61,168,130,0.14);color:#5FC49E}
+.crono-st button.pend.on{background:rgba(224,179,95,0.12);color:#E0B35F}
+.crono-rm{background:none;border:0.5px solid var(--border);color:var(--text-muted);border-radius:2px;height:33px;cursor:pointer}
+.crono-rm:hover{color:#C0463A;border-color:#C0463A}
+.crono-berry{grid-column:1/-1;font-size:11px;color:var(--text-muted);margin:-2px 0 4px}
+@media(max-width:680px){.crono-row{grid-template-columns:1fr 1fr}.pg-item{grid-template-columns:1fr auto}}
 .ve-dup{border:0.5px solid rgba(224,179,95,0.5);background:rgba(224,179,95,0.07);border-radius:2px;padding:12px 14px;margin:4px 0 6px;font-size:13px;line-height:1.5;color:var(--text)}
 .ve-dup b{color:#E0B35F;font-weight:500}
 .ve-dup .va-muted{display:block}
@@ -1506,6 +1528,22 @@ const OB_FORM_POS='https://forms.gle/AB1SgWQboiVYpG2A9';
 const OB_FORMAS={pix:'PIX à vista',cartao:'Cartão de crédito',pix_recorrente:'PIX recorrente',boleto_recorrente:'Boleto recorrente',cartao_recorrente:'Cartão recorrente'};
 const OB_TIPOS={nova:'Aluno novo',renovacao:'Renovação',upgrade:'Upgrade'};
 // Origem do lead: mesma lista do formulário de nova venda (nova-venda.html). Fora da lista = "Outro".
+// Cronograma de pagamentos (venda_pagamentos, sql/014): status atrasado = pendente com data já passada.
+const PG_FORMAS={pix:'PIX',cartao:'Cartão',boleto:'Boleto'};
+function pgStatus(p){return p.status==='recebido'?'recebido':(p.vencimento<obHoje()?'atrasado':'pendente');}
+function pgAtrasados(v){return (v.pagamentos||[]).filter(p=>pgStatus(p)==='atrasado');}
+function pgFichaHtml(v){
+  const ps=v.pagamentos||[];
+  if(!ps.length)return '<div class="ficha-value empty">Sem cronograma. Monte em Editar venda.</div>';
+  const soma=ps.reduce((s,p)=>s+Number(p.valor),0),rec=ps.filter(p=>p.status==='recebido').reduce((s,p)=>s+Number(p.valor),0);
+  const dif=v.valor_total!=null&&Math.abs(soma-Number(v.valor_total))>=0.01;
+  return `<div class="pg-lista">${ps.map(p=>{const st=pgStatus(p);return `<div class="pg-item">
+      <span>${obBr(p.vencimento)}</span><span>${PG_FORMAS[p.forma]||p.forma}</span>
+      <span>${obBrl(p.valor)}${p.berry_tx?' <span class="va-muted">· Berry</span>':''}${p.obs?`<span class="va-muted" style="display:block">${escH(p.obs)}</span>`:''}</span>
+      <span class="pg-st ${st}">${st==='recebido'?'Recebido'+(p.recebido_em&&p.recebido_em!==p.vencimento?' '+obBr(p.recebido_em,true):''):st==='atrasado'?'Atrasado':'Pendente'}</span>
+    </div>`;}).join('')}</div>
+    <div class="pg-tot${dif?' warn':''}"><span>Recebido ${obBrl(rec)} de ${obBrl(soma)}</span>${dif?`<span>Soma diferente do valor da venda (${obBrl(v.valor_total)})</span>`:''}</div>`;
+}
 const ORIGENS_LEAD=['Social selling','Imersão Clareamento novembro','Imersão Clareamento dezembro','Evento presencial','Base de alunas','Indicação'];
 let OB_DATA=null,obFiltro='',obPeriodo=90,obLoading=false,obLastLoad=null;
 
@@ -1699,6 +1737,7 @@ function openObVenda(id){
     ${sec('01 — Aluno',f('WhatsApp',obTel(v.aluno_telefone))+f('E-mail',v.aluno_email)+f('CPF / CNPJ',doc)+f('Instagram',v.aluno_instagram)+f('Profissão',v.aluno_especialidade)+f('Cidade',v.aluno_cidade))}
     ${sec('02 — Produtos e acesso',acessos)}
     ${sec('03 — Pagamento',f('Valor e forma',pag)+f('Plataforma',v.plataforma)+(rec?f('Parcelamento',rec,true):'')+(v.pagamento_detalhes?f('Condições combinadas',v.pagamento_detalhes,true):''))}
+    <div class="ficha-section"><div class="ficha-section-title">Cronograma de pagamentos</div>${pgFichaHtml(v)}</div>
     <div class="ficha-section"><div class="ficha-section-title">04 — Bônus prometidos</div>${bonus}</div>
     ${sec('05 — Contexto do vendedor',f('Origem do lead',v.origem_lead)+f('Observações',v.observacoes,true),true)}`;
   document.getElementById('ob-modal').classList.add('open');
@@ -2263,7 +2302,7 @@ function renderVendas(){
       <div class="ob-cell" data-l="Valor">${r.valor!=null?`<span class="va-val">${obBrl(r.valor)}</span>`:'<span class="va-muted">não informado</span>'}</div>
       <div class="ob-cell" data-l="Pagamento">${pag}</div>
       <div class="ob-cell" data-l="Closer">${v.vendedor?escH(v.vendedor):'<span class="va-muted">—</span>'}</div>
-      <div class="ob-cell" data-l="Tipo / fonte"><div class="va-tags">${dupDe(v.id).length?'<span class="ob-tag warn" title="Mesma pessoa e mesmo produto em outra venda até 7 dias de distância. Abra em Editar para conferir."><i class="ti ti-copy"></i>Possível duplicada</span>':''}${v.tipo==='nova'?'<span class="ob-tag">Aluno novo</span>':''}${obTagsVenda(v)}</div></div>
+      <div class="ob-cell" data-l="Tipo / fonte"><div class="va-tags">${pgAtrasados(v).length?`<span class="ob-tag off" title="${pgAtrasados(v).map(p=>obBr(p.vencimento)+' · '+obBrl(p.valor)).join('\n')}">${pgAtrasados(v).length} ${pgAtrasados(v).length===1?'parcela atrasada':'parcelas atrasadas'}</span>`:''}${dupDe(v.id).length?'<span class="ob-tag warn" title="Mesma pessoa e mesmo produto em outra venda até 7 dias de distância. Abra em Editar para conferir."><i class="ti ti-copy"></i>Possível duplicada</span>':''}${v.tipo==='nova'?'<span class="ob-tag">Aluno novo</span>':''}${obTagsVenda(v)}</div></div>
       <div class="ob-cell"><button class="ob-mini" title="Editar venda" onclick="openVendaEdit('${v.id}')"><i class="ti ti-pencil"></i></button></div>
     </div>`;
   }).join('');
@@ -2481,6 +2520,10 @@ function openVendaEdit(id){
       <div class="field"><label>1º vencimento</label><input type="date" id="ve-venc" value="${v.primeiro_vencimento||''}"></div>
     </div>
     <div class="field" style="margin-top:10px"><label>Condições combinadas</label><textarea id="ve-detalhes" class="ve-ta" rows="2">${escH(v.pagamento_detalhes||'')}</textarea></div>
+    <div class="ve-sub">Cronograma de pagamentos</div>
+    <div id="ve-crono"></div>
+    <div class="crono-acts" style="display:flex;gap:8px;margin:2px 0 4px"><button type="button" class="btn-sm" onclick="veCronoAdd()"><i class="ti ti-plus" style="font-size:11px;vertical-align:-1px;margin-right:4px"></i>Adicionar pagamento</button></div>
+    <div class="pg-tot" id="ve-crono-soma"></div>
     <div class="ve-sub">Bônus prometidos</div>
     <div id="ve-bonus"></div>
     <div class="hint">Nenhum bônus marcado = venda sem bônus.</div>
@@ -2498,9 +2541,39 @@ function openVendaEdit(id){
     e.target.value=d.length>7?`(${d.slice(0,2)}) ${d.slice(2,d.length-4)}-${d.slice(-4)}`:d.length>2?`(${d.slice(0,2)}) ${d.slice(2)}`:d;
   });
   veSyncForma();
+  veCrono=(v.pagamentos||[]).map(p=>({...p,valor:Number(p.valor)}));veCronoDesenhar();
   document.getElementById('ve-modal').classList.add('open');
 }
 function closeVendaEdit(){document.getElementById('ve-modal').classList.remove('open');veId=null;}
+
+// Cronograma no Editar venda: o mesmo formato do formulário de nova venda.
+let veCrono=[];
+function veCronoDesenhar(){
+  const el=document.getElementById('ve-crono');if(!el)return;
+  el.innerHTML=veCrono.length?veCrono.map((p,i)=>`<div class="crono-row" data-i="${i}">
+      <input type="date" value="${p.vencimento||''}" onchange="veCrono[${i}].vencimento=this.value">
+      <select onchange="veCrono[${i}].forma=this.value">${Object.entries(PG_FORMAS).map(([k,l])=>`<option value="${k}"${p.forma===k?' selected':''}>${l}</option>`).join('')}</select>
+      <input type="text" inputmode="numeric" placeholder="R$ 0,00" value="${p.valor?obBrl(p.valor):''}" oninput="veCronoValor(${i},this)">
+      <div class="crono-st"><button type="button" class="ok${p.status==='recebido'?' on':''}" onclick="veCrono[${i}].status='recebido';veCronoDesenhar()">Recebido</button><button type="button" class="pend${p.status!=='recebido'?' on':''}" onclick="veCrono[${i}].status='pendente';veCronoDesenhar()">Pendente</button></div>
+      <button type="button" class="crono-rm" title="Tirar este pagamento" onclick="veCrono.splice(${i},1);veCronoDesenhar()"><i class="ti ti-x"></i></button>
+      ${p.berry_tx?'<div class="crono-berry">Ligado a pagamento da Berry</div>':''}
+    </div>`).join(''):'<div class="hint">Sem cronograma ainda. Adicione os pagamentos combinados.</div>';
+  veCronoSoma();
+}
+function veCronoValor(i,el){const d=el.value.replace(/\D/g,'').replace(/^0+/,'').slice(0,11);el.value=d?obBrl(Number(d)/100):'';veCrono[i].valor=d?Number(d)/100:0;veCronoSoma();}
+function veCronoSoma(){
+  const el=document.getElementById('ve-crono-soma');if(!el)return;
+  const soma=veCrono.reduce((s,p)=>s+(p.valor||0),0),tot=Number(veMoneyVal('ve-valor')||0);
+  const dif=veCrono.length&&tot&&Math.abs(soma-tot)>=0.01;
+  el.className='pg-tot'+(dif?' warn':'');
+  el.innerHTML=veCrono.length?`<span>Soma do cronograma ${obBrl(soma)}</span>${dif?`<span>Diferente do valor negociado (${obBrl(tot)})</span>`:''}`:'';
+}
+function veCronoAdd(){
+  const ult=veCrono[veCrono.length-1];
+  let venc=$v('ve-data')||obHoje();
+  if(ult&&ult.vencimento){const[y,m,d]=ult.vencimento.split('-').map(Number);const dt=new Date(y,m,1);const ud=new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate();dt.setDate(Math.min(d,ud));venc=dStr(dt);}
+  veCrono.push({vencimento:venc,forma:ult?ult.forma:'pix',valor:0,status:'pendente'});veCronoDesenhar();
+}
 
 // ── Duplicadas e exclusão ──
 // DUP: pares de possíveis duplicadas vindos do banco (mesma pessoa, mesmo produto, até 7 dias).
@@ -2563,6 +2636,7 @@ async function saveVendaEdit(){
   const p={
     vendedor:$v('ve-vendedor'),data_venda:$v('ve-data'),tipo:$v('ve-tipo'),status:$v('ve-status'),
     origem_lead:$v('ve-origem')==='__outro'?$v('ve-origem-outro').trim():$v('ve-origem'),
+    pagamentos:veCrono.map(p=>({id:p.id||'',vencimento:p.vencimento,forma:p.forma,valor:p.valor,status:p.status,recebido_em:p.recebido_em||'',obs:p.obs||''})),
     aluno_nome:nome,aluno_email:email,aluno_telefone:tel?'55'+tel:'',aluno_documento:doc,
     aluno_instagram:ig?'@'+ig:'',aluno_especialidade:$v('ve-esp'),aluno_cidade:$v('ve-cidade'),
     valor_total:veMoneyVal('ve-valor'),forma_pagamento:forma,plataforma:$v('ve-plat'),

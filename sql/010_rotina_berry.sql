@@ -5,6 +5,7 @@
 --   compra       = pagamentos high ticket da mesma pessoa (CPF, senão e-mail) no mesmo dia, somados (entrada + resto)
 --   já registrada = venda na Central da mesma pessoa (e-mail, CPF ou telefone) até 7 dias antes ou depois, ou já subida pela rotina
 --   histórico    = a pessoa já tem venda na Central ou pagamento high ticket na Berry mais de 7 dias antes (até 400 dias)
+--   baixa        = bate com pagamento pendente do cronograma de uma venda da pessoa (sql/014): marca recebido
 --   parcela      = com histórico E (valor repetido de um pagamento anterior OU total = oferta com nome de parcela OU menos de R$ 3.000)
 --   nova         = sem histórico, R$ 3.000 ou mais e o total não é oferta de parcela; ou com histórico de mais de 45 dias
 --                  e total igual a uma oferta cheia (renovação). Compra anterior há menos de 45 dias = dúvida (pode ser complemento)
@@ -63,6 +64,10 @@ declare
   v_parcelas jsonb := '[]';
   v_reemb jsonb := '[]';
   v_dup jsonb := '[]';
+  v_baixas jsonb := '[]';
+  v_conc jsonb;
+  v_forma_pg text;
+  v_pendente boolean;
   v_ref text;
   v_hist boolean;
   v_recorrente boolean;
@@ -145,10 +150,27 @@ begin
   loop
     v_ref := 'berry:' || array_to_string(g.ids, ',');
 
-    -- já na Central: subida pela rotina, ou venda da mesma pessoa até 7 dias de distância
+    v_forma_pg := case when g.tudo_cartao then 'cartao' when g.tudo_pix then 'pix' else 'boleto' end;
+
+    -- pagamento já ligado a uma venda ou a um pagamento do cronograma
     if exists (select 1 from public.vendas v, unnest(g.ids) as i(id)
                where v.import_ref like 'berry:%' and position(i.id in v.import_ref) > 0)
-       or exists (select 1 from public.vendas v
+       or exists (select 1 from public.venda_pagamentos pg, unnest(g.ids) as i(id)
+                  where position(i.id in coalesce(pg.berry_tx, '')) > 0) then
+      v_ja := v_ja + 1;
+      continue;
+    end if;
+
+    -- pagamento previsto no cronograma de uma venda da pessoa: dá baixa (sql/014)
+    v_conc := public.pagamento_conciliar(g.emails, g.docs, g.tels, g.ids, g.total::bigint, g.dia, p_aplicar);
+    if v_conc is not null then
+      v_baixas := v_baixas || (v_conc || jsonb_build_object('dia', g.dia, 'nome', g.nome, 'total', rotina_brl(g.total),
+                                                            'produtos', g.produtos, 'transacoes', to_jsonb(g.ids)));
+      continue;
+    end if;
+
+    -- já na Central: venda da mesma pessoa até 7 dias de distância
+    if exists (select 1 from public.vendas v
                   where abs(v.data_venda - g.dia) <= 7
                     and (lower(trim(v.aluno_email)) = any(g.emails)
                          or regexp_replace(coalesce(v.aluno_documento, ''), '\D', '', 'g') = any(g.docs)
@@ -189,6 +211,10 @@ begin
       where (o->>'amount')::bigint = g.total and (o->>'amount')::bigint >= 300000
         and coalesce(o->>'name', '') !~* '(parcela|sinal|entrada|restante|saldo)');
 
+    v_pendente := exists (select 1 from public.vendas v join public.venda_pagamentos pg on pg.venda_id = v.id
+                          where pg.status = 'pendente' and v.status = 'ativa'
+                            and public.pessoa_bate(v.aluno_email, v.aluno_documento, v.aluno_telefone, g.emails, g.docs, g.tels));
+
     if v_hist and (v_recorrente or v_oferta_parcela or g.total < 300000) then
       v_classe := 'parcela';
       v_motivo := case when v_recorrente then 'mesmo valor já pago antes por essa pessoa'
@@ -197,6 +223,8 @@ begin
     elsif v_hist then
       if v_recente then
         v_classe := 'duvida'; v_motivo := 'pagou de novo menos de 45 dias depois de outra compra: pode ser complemento da compra anterior';
+      elsif v_pendente then
+        v_classe := 'duvida'; v_motivo := 'tem pagamento pendente no cronograma de outra venda, mas o valor não bate: pode ser pagamento dessa venda';
       elsif v_oferta_cheia then
         v_classe := 'nova'; v_motivo := 'já era aluna e pagou o valor cheio de uma oferta (renovação)';
       else
@@ -215,7 +243,14 @@ begin
       'transacoes', to_jsonb(g.ids), 'motivo', v_motivo);
 
     if v_classe = 'parcela' then
-      v_parcelas := v_parcelas || v_item;
+      -- parcela de venda antiga fora do cronograma: entra como recebida na venda dela (sql/014)
+      v_conc := public.pagamento_anexar(g.emails, g.docs, g.tels, g.ids, g.total::bigint, g.dia, v_forma_pg, g.produtos, p_aplicar);
+      if v_conc is not null then
+        v_baixas := v_baixas || (v_conc || jsonb_build_object('dia', g.dia, 'nome', g.nome, 'total', rotina_brl(g.total),
+                                                              'produtos', g.produtos, 'transacoes', to_jsonb(g.ids)));
+      else
+        v_parcelas := v_parcelas || v_item;
+      end if;
     elsif v_classe = 'duvida' then
       if p_aplicar then
         insert into public.rotina_berry_avisos (chave, tipo, dados) values ('duvida:' || v_ref, 'duvida', v_item)
@@ -291,6 +326,8 @@ begin
             values (v_id, 'outro', a.nome, g.dia, true);
           end if;
         end loop;
+        insert into public.venda_pagamentos (venda_id, vencimento, valor, forma, status, recebido_em, berry_tx, updated_by)
+        values (v_id, g.dia, g.total / 100.0, v_forma_pg, 'recebido', g.dia, array_to_string(g.ids, ','), 'Rotina Berry');
         v_item := v_item || jsonb_build_object('venda_id', v_id, 'tipo', case when v_hist then 'renovacao' else 'nova' end);
       end if;
       v_novas := v_novas || v_item;
@@ -330,7 +367,7 @@ begin
   end loop;
 
   v_res := jsonb_build_object('desde', p_desde, 'ate', p_ate, 'aplicado', p_aplicar, 'ja_registradas', v_ja,
-    'novas', v_novas, 'duvidas', v_duvidas, 'parcelas', v_parcelas, 'reembolsos', v_reemb, 'duplicadas', v_dup);
+    'novas', v_novas, 'duvidas', v_duvidas, 'parcelas', v_parcelas, 'reembolsos', v_reemb, 'duplicadas', v_dup, 'baixas', v_baixas);
   insert into public.rotina_berry_execucoes (desde, ate, aplicar, resultado) values (p_desde, p_ate, p_aplicar, v_res);
   return v_res;
 end;
